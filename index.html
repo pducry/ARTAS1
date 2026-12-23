@@ -699,6 +699,38 @@
       .detail-sidebar { width: 100%; height: auto; border-left: none; border-top: 1px solid rgba(255, 255, 255, 0.06); padding: 30px 20px; }
     }
     
+    #webgl-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: none;
+      pointer-events: none;
+      touch-action: none;
+    }
+
+    .webgl-caption {
+      position: fixed;
+      z-index: 95;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      background: rgba(0, 0, 0, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      backdrop-filter: blur(10px);
+    }
+
+    .webgl-caption.visible { display: flex; }
+    .webgl-caption-hex { color: rgba(255, 255, 255, 0.4); font-variant-numeric: tabular-nums; }
+
+    body.webgl-mode #gallery-container { pointer-events: none; }
+    body.webgl-mode .gallery-item { display: none !important; }
+
     @media (max-width: 768px) {
       .controls-help { display: none; }
       .custom-toggle { display: none !important; }
@@ -711,6 +743,8 @@
       }
       .grid-view-item { margin-bottom: 8px; }
       .grid-customization { display: none; }
+      .view-mode-btn { padding: 6px 8px; letter-spacing: 0.06em; }
+      .view-mode-btn svg { display: none; }
     }
   </style>
 </head>
@@ -727,6 +761,8 @@
   
   <div id="gallery-container"><div id="gallery-canvas"></div></div>
   <canvas id="vortex-lines" style="position:fixed;inset:0;z-index:1;pointer-events:none;display:none;"></canvas>
+  <canvas id="webgl-canvas"></canvas>
+  <div class="webgl-caption" id="webgl-caption"></div>
   
   <div class="image-detail" id="image-detail">
     <button class="detail-close" id="detail-close">
@@ -832,9 +868,13 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="4" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="7" r="1.5" fill="currentColor" stroke="none"/><circle cx="7" cy="14" r="1.5" fill="currentColor" stroke="none"/><circle cx="16" cy="13" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="20" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/><circle cx="20" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg>
           SPACE
         </button>
-        <button class="view-mode-btn" id="view-sphere" data-mode="sphere">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5"/><path d="M8.5 3.5C9 7 9 17 8.5 20.5" /><path d="M15.5 3.5C15 7 15 17 15.5 20.5" /></svg>
-          SPHERE
+        <button class="view-mode-btn" id="view-atlas" data-mode="atlas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20"/></svg>
+          ATLAS
+        </button>
+        <button class="view-mode-btn" id="view-helice" data-mode="helice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 4c6 2 6 6 0 8s-6 6 0 8"/><path d="M16 4c-6 2-6 6 0 8s6 6 0 8"/></svg>
+          HÉLICE
         </button>
         <button class="view-mode-btn" id="view-focus" data-mode="focus">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>
@@ -911,6 +951,13 @@
         this.items = [];
         this.isGridView = false;
         this.viewMode = 'space';
+        this.webgl = null;
+        this.webglFailed = false;
+        this.webglLoading = null;
+        this.atlasItemSize = 1.42;
+        this.atlasSpread = 1;
+        this.helixItemSize = 1.55;
+        this.helixRadius = 5.8;
         
         // Space mode state
         this.cameraZ = 0;
@@ -938,18 +985,6 @@
         this.fov = 800;
         this.baseSize = 220;
         this.spreadMultiplier = 1;
-        
-        // Sphere mode state — quaternion-based free rotation
-        this.sqw = 1; this.sqx = 0; this.sqy = 0; this.sqz = 0;
-        this.tqw = 1; this.tqx = 0; this.tqy = 0; this.tqz = 0;
-        this.sphereVelX = 0;
-        this.sphereVelY = 0;
-        this.sphereRadius = 550;
-        this.sphereCamDist = 1600;
-        this.targetSphereCamDist = 1600;
-        this.sphereFov = 900;
-        this.sphereItemSize = 110;
-        this.sphereAutoRotate = true;
         
         // Stream mode state — horizontal filmstrip
         this.streamOffset = 0;
@@ -991,9 +1026,9 @@
         this.setupDragToBoard();
         this.setupViewSwitcher();
         this.setGridLayout('1');
-        this.computeSpherePositions();
         this.vortexCanvas.style.display = 'block';
         this.animate();
+        this.preloadWebGL();
         setTimeout(() => this.loading.classList.add('hidden'), 500);
         
         this.checkUrlParams();
@@ -1185,10 +1220,12 @@
         window.addEventListener('mouseup', () => this.onUp());
         
         this.container.addEventListener('touchstart', e => {
+          if (this.isWebGLMode()) return;
           if (e.touches.length === 1) this.onDown(e.touches[0].clientX, e.touches[0].clientY);
         }, { passive: false });
         
         window.addEventListener('touchmove', e => {
+          if (this.isWebGLMode()) return;
           if (e.touches.length === 1) {
             e.preventDefault();
             this.onMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -1199,9 +1236,8 @@
         
         this.container.addEventListener('wheel', e => {
           e.preventDefault();
-          if (this.viewMode === 'sphere') {
-            this.targetSphereCamDist = Math.max(-200, Math.min(3000, this.targetSphereCamDist + e.deltaY * 1.5));
-          } else if (this.viewMode === 'stream') {
+          if (this.isWebGLMode()) return;
+          if (this.viewMode === 'stream') {
             this.streamSpeed = Math.max(-10, Math.min(10, this.streamSpeed - e.deltaY * 0.008));
           } else if (this.viewMode === 'focus') {
             this.focusPaused = false;
@@ -1244,6 +1280,13 @@
           if (this.imageDetail.classList.contains('active')) {
             if (e.key === 'ArrowLeft') this.navigateImage(-1);
             if (e.key === 'ArrowRight') this.navigateImage(1);
+            return;
+          }
+          const modeKeys = { '1': 'space', '2': 'atlas', '3': 'helice', '4': 'focus', '5': 'grids' };
+          const mode = modeKeys[e.key];
+          if (mode) {
+            const btn = document.querySelector(`.view-mode-btn[data-mode="${mode}"]`);
+            if (btn && !btn.disabled) btn.click();
           }
         });
       }
@@ -1379,75 +1422,81 @@
         }, 2000);
       }
       
-      computeSpherePositions() {
-        const total = this.items.length;
-        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-        this.items.forEach((item, i) => {
-          const y = 1 - (i / (total - 1)) * 2;
-          const radiusAtY = Math.sqrt(1 - y * y);
-          const theta = goldenAngle * i;
-          item.sphereX = radiusAtY * Math.cos(theta);
-          item.sphereY = y;
-          item.sphereZ = radiusAtY * Math.sin(theta);
+      isWebGLMode() {
+        return this.viewMode === 'atlas' || this.viewMode === 'helice';
+      }
+
+      async preloadWebGL() {
+        if (this.webgl || this.webglFailed) return this.webgl;
+        if (this.webglLoading) return this.webglLoading;
+        this.webglLoading = (async () => {
+          try {
+            const mod = await import('./assets/js/webgl-modes.js');
+            if (!mod.webglAvailable()) {
+              this.webglFailed = true;
+              this.disableWebGLButtons();
+              return null;
+            }
+            this.webgl = await mod.createWebGLGallery({
+              canvas: document.getElementById('webgl-canvas'),
+              captionEl: document.getElementById('webgl-caption'),
+              images: this.imageData,
+              onOpen: (imgData) => this.openDetail(imgData),
+              onZoom: (label) => { this.zoomIndicator.textContent = label; }
+            });
+            if (!this.webgl) {
+              this.webglFailed = true;
+              this.disableWebGLButtons();
+            }
+            return this.webgl;
+          } catch (err) {
+            console.warn('WebGL modes unavailable:', err);
+            this.webglFailed = true;
+            this.disableWebGLButtons();
+            return null;
+          }
+        })();
+        return this.webglLoading;
+      }
+
+      disableWebGLButtons() {
+        ['view-atlas', 'view-helice'].forEach((id) => {
+          const btn = document.getElementById(id);
+          if (!btn) return;
+          btn.disabled = true;
+          btn.title = 'WebGL unavailable';
+          btn.style.opacity = '0.35';
+          btn.style.cursor = 'not-allowed';
         });
       }
-      
-      // Quaternion helpers
-      quatMultiply(aw, ax, ay, az, bw, bx, by, bz) {
-        return [
-          aw*bw - ax*bx - ay*by - az*bz,
-          aw*bx + ax*bw + ay*bz - az*by,
-          aw*by - ax*bz + ay*bw + az*bx,
-          aw*bz + ax*by - ay*bx + az*bw
-        ];
-      }
-      
-      quatFromAxis(ax, ay, az, angle) {
-        const half = angle / 2;
-        const s = Math.sin(half);
-        return [Math.cos(half), ax * s, ay * s, az * s];
-      }
-      
-      quatRotateVec(qw, qx, qy, qz, vx, vy, vz) {
-        const ix = qw*vx + qy*vz - qz*vy;
-        const iy = qw*vy + qz*vx - qx*vz;
-        const iz = qw*vz + qx*vy - qy*vx;
-        const iw = -qx*vx - qy*vy - qz*vz;
-        return [
-          ix*qw + iw*(-qx) + iy*(-qz) - iz*(-qy),
-          iy*qw + iw*(-qy) + iz*(-qx) - ix*(-qz),
-          iz*qw + iw*(-qz) + ix*(-qy) - iy*(-qx)
-        ];
-      }
-      
-      quatNormalize(w, x, y, z) {
-        const len = Math.sqrt(w*w + x*x + y*y + z*z);
-        return [w/len, x/len, y/len, z/len];
-      }
-      
-      quatSlerp(aw, ax, ay, az, bw, bx, by, bz, t) {
-        let dot = aw*bw + ax*bx + ay*by + az*bz;
-        if (dot < 0) { bw = -bw; bx = -bx; by = -by; bz = -bz; dot = -dot; }
-        if (dot > 0.9995) {
-          return this.quatNormalize(aw + t*(bw-aw), ax + t*(bx-ax), ay + t*(by-ay), az + t*(bz-az));
+
+      async enterWebGLMode(mode) {
+        document.body.classList.add('webgl-mode');
+        this.vortexCanvas.style.display = 'none';
+        this.items.forEach(item => { item.el.style.display = 'none'; });
+        const webgl = await this.preloadWebGL();
+        if (!webgl) {
+          document.getElementById('view-space').click();
+          return;
         }
-        const theta0 = Math.acos(dot);
-        const theta = theta0 * t;
-        const sinTheta = Math.sin(theta);
-        const sinTheta0 = Math.sin(theta0);
-        const s0 = Math.cos(theta) - dot * sinTheta / sinTheta0;
-        const s1 = sinTheta / sinTheta0;
-        return this.quatNormalize(s0*aw + s1*bw, s0*ax + s1*bx, s0*ay + s1*by, s0*az + s1*bz);
+        if (mode === 'atlas') {
+          webgl.setCustom({ size: this.atlasItemSize, spread: this.atlasSpread });
+          this.controlsHelp.innerHTML = 'Drag to orbit<span>·</span>Scroll to zoom<span>·</span>Hover for chromatic neighbors';
+        } else {
+          webgl.setCustom({ size: this.helixItemSize, radius: this.helixRadius });
+          this.controlsHelp.innerHTML = 'Scroll or drag vertically to travel<span>·</span>Drag horizontally to rotate<span>·</span>Click to view';
+        }
+        webgl.setMode(mode);
+        document.body.style.cursor = 'grab';
       }
-      
-      applySphereRotation(dx, dy) {
-        const angle = Math.sqrt(dx*dx + dy*dy);
-        if (angle < 0.0001) return;
-        const ax = -dy / angle;
-        const ay = dx / angle;
-        const [rw, rx, ry, rz] = this.quatFromAxis(ax, ay, 0, angle);
-        [this.tqw, this.tqx, this.tqy, this.tqz] = this.quatMultiply(rw, rx, ry, rz, this.tqw, this.tqx, this.tqy, this.tqz);
-        [this.tqw, this.tqx, this.tqy, this.tqz] = this.quatNormalize(this.tqw, this.tqx, this.tqy, this.tqz);
+
+      leaveWebGLMode() {
+        document.body.classList.remove('webgl-mode');
+        if (this.webgl) this.webgl.setMode(null);
+        this.items.forEach(item => {
+          item.el.style.display = 'block';
+          item.el.style.transform = '';
+        });
       }
       
       setupViewSwitcher() {
@@ -1465,6 +1514,8 @@
               document.body.style.cursor = 'grab';
             }
             
+            if (this.isWebGLMode()) this.leaveWebGLMode();
+
             this.viewMode = mode;
             btns.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
@@ -1479,13 +1530,9 @@
               document.body.style.cursor = 'default';
               document.getElementById('custom-toggle').style.display = 'none';
               document.getElementById('custom-row').style.display = 'none';
-            } else if (mode === 'sphere') {
+            } else if (mode === 'atlas' || mode === 'helice') {
               document.getElementById('custom-toggle').style.display = 'flex';
-              this.controlsHelp.innerHTML = 'Drag to rotate<span>·</span>Scroll to zoom<span>·</span>Click to view';
-              this.sphereVelX = 0;
-              this.sphereVelY = 0;
-              this.sphereAutoRotate = true;
-              this.vortexCanvas.style.display = 'block';
+              this.enterWebGLMode(mode);
             } else if (mode === 'stream') {
               document.getElementById('custom-toggle').style.display = 'flex';
               this.controlsHelp.innerHTML = 'Drag to scrub<span>·</span>Scroll to change speed<span>·</span>Click to view';
@@ -1521,6 +1568,7 @@
       }
       
       onDown(px, py) {
+        if (this.isWebGLMode()) return;
         this.isDragging = true;
         this.dragStarted = false;
         this.startDragX = px;
@@ -1529,8 +1577,6 @@
         this.lastY = py;
         this.velX = 0;
         this.velY = 0;
-        this.sphereVelX = 0;
-        this.sphereVelY = 0;
         if (this.viewMode === 'stream') {
           this.streamHeld = true;
           this.streamDragVel = 0;
@@ -1539,17 +1585,12 @@
       }
       
       onMove(px, py) {
-        if (!this.isDragging) return;
+        if (!this.isDragging || this.isWebGLMode()) return;
         const dx = px - this.lastX;
         const dy = py - this.lastY;
         if (Math.abs(px - this.startDragX) > 5 || Math.abs(py - this.startDragY) > 5) this.dragStarted = true;
         
-        if (this.viewMode === 'sphere') {
-          const sensitivity = 0.006;
-          this.sphereVelX = dx * sensitivity;
-          this.sphereVelY = dy * sensitivity;
-          this.applySphereRotation(dx * sensitivity, dy * sensitivity);
-        } else if (this.viewMode === 'stream') {
+        if (this.viewMode === 'stream') {
           this.streamDragVel = -dx * 3.5;
           this.streamOffset += this.streamDragVel;
         } else if (this.viewMode === 'focus') {
@@ -1568,16 +1609,18 @@
       }
       
       onUp() {
+        if (this.isWebGLMode()) return;
         this.isDragging = false;
         if (this.viewMode === 'stream') {
           this.streamHeld = false;
         }
-        document.body.style.cursor = 'grab';
+        document.body.style.cursor = this.isGridView ? 'default' : 'grab';
       }
       
       animate() {
-        if (this.viewMode === 'sphere') {
-          this.animateSphere();
+        if (this.isWebGLMode()) {
+          requestAnimationFrame(() => this.animate());
+          return;
         } else if (this.viewMode === 'stream') {
           this.animateStream();
         } else if (this.viewMode === 'focus') {
@@ -1643,84 +1686,6 @@
         });
         
         this.zoomIndicator.textContent = `${Math.round((this.cameraZ / this.spaceDepth) * 100)}%`;
-      }
-      
-      animateSphere() {
-        // Inertia when not dragging
-        if (!this.isDragging) {
-          if (Math.abs(this.sphereVelX) > 0.0001 || Math.abs(this.sphereVelY) > 0.0001) {
-            this.applySphereRotation(this.sphereVelX, this.sphereVelY);
-            this.sphereVelX *= 0.96;
-            this.sphereVelY *= 0.96;
-          } else if (this.sphereAutoRotate && this.sphereCamDist > 1000) {
-            this.applySphereRotation(0.0012, 0.0003);
-          }
-        }
-        
-        // Smooth interpolation of quaternion
-        [this.sqw, this.sqx, this.sqy, this.sqz] = this.quatSlerp(
-          this.sqw, this.sqx, this.sqy, this.sqz,
-          this.tqw, this.tqx, this.tqy, this.tqz,
-          0.12
-        );
-        
-        this.sphereCamDist += (this.targetSphereCamDist - this.sphereCamDist) * 0.08;
-        
-        const cx = window.innerWidth / 2;
-        const cy = window.innerHeight / 2;
-        const R = this.sphereRadius;
-        const size = this.sphereItemSize;
-        const camDist = this.sphereCamDist;
-        
-        this.items.forEach(item => {
-          const [rx, ry, rz] = this.quatRotateVec(
-            this.sqw, this.sqx, this.sqy, this.sqz,
-            item.sphereX * R, item.sphereY * R, item.sphereZ * R
-          );
-          
-          const perspZ = rz + camDist;
-          
-          if (perspZ < 80) {
-            item.el.style.display = 'none';
-            return;
-          }
-          
-          item.el.style.display = 'block';
-          const scale = this.sphereFov / perspZ;
-          const screenX = cx + rx * scale;
-          const screenY = cy + ry * scale;
-          const w = size * scale;
-          const h = size * scale;
-          
-          const [nx, ny, nz] = this.quatRotateVec(
-            this.sqw, this.sqx, this.sqy, this.sqz,
-            item.sphereX, item.sphereY, item.sphereZ
-          );
-          
-          const normalizedZ = nz;
-          const opacity = normalizedZ < -0.6 ? 0 : Math.max(0.08, 0.4 + normalizedZ * 0.6);
-          
-          if (opacity <= 0.01) {
-            item.el.style.display = 'none';
-            return;
-          }
-          
-          const tiltY = Math.atan2(nx, nz) * (180 / Math.PI);
-          const tiltX = Math.atan2(-ny, Math.sqrt(nx*nx + nz*nz)) * (180 / Math.PI);
-          
-          item.el.style.left = `${screenX - w/2}px`;
-          item.el.style.top = `${screenY - h/2}px`;
-          item.el.style.width = `${w}px`;
-          item.el.style.height = `${h}px`;
-          item.el.style.opacity = opacity;
-          item.el.style.zIndex = Math.round(10000 + rz);
-          item.el.style.filter = normalizedZ < -0.2 ? `blur(${Math.min(2, (-normalizedZ - 0.2) * 3)}px)` : 'none';
-          item.el.style.borderRadius = '4px';
-          item.el.style.transform = `perspective(800px) rotateY(${tiltY * 0.4}deg) rotateX(${tiltX * 0.4}deg)`;
-        });
-        
-        const zoomPct = Math.round((1600 / this.sphereCamDist) * 100);
-        this.zoomIndicator.textContent = `${zoomPct}%`;
       }
       
       animateStream() {
@@ -1993,7 +1958,7 @@
       }
       
       extractColors(img) {
-        const ctx = this.colorCanvas.getContext('2d');
+        const ctx = this.colorCanvas.getContext('2d', { willReadFrequently: true });
         const size = 80;
         this.colorCanvas.width = size;
         this.colorCanvas.height = size;
@@ -2068,7 +2033,7 @@
       
       closeDetail() {
         this.imageDetail.classList.remove('active');
-        document.body.style.cursor = 'grab';
+        document.body.style.cursor = this.isGridView ? 'default' : 'grab';
       }
       
       toggleGrid() {
@@ -2135,10 +2100,15 @@
             { label: 'Size', min: 100, max: 400, value: this.baseSize || 220, handler: (v) => { this.baseSize = v; this.updateItemSizes(); }},
             { label: 'Spread', min: 500, max: 3000, value: Math.round((this.spreadMultiplier || 1) * 2000), handler: (v) => { this.spreadMultiplier = v / 2000; this.updateItemPositions(); }}
           );
-        } else if (this.viewMode === 'sphere') {
+        } else if (this.viewMode === 'atlas') {
           sliders.push(
-            { label: 'Size', min: 50, max: 200, value: this.sphereItemSize, handler: (v) => { this.sphereItemSize = v; }},
-            { label: 'Radius', min: 200, max: 1000, value: this.sphereRadius, handler: (v) => { this.sphereRadius = v; this.computeSpherePositions(); }}
+            { label: 'Size', min: 60, max: 180, value: Math.round(this.atlasItemSize * 100), handler: (v) => { this.atlasItemSize = v / 100; this.webgl?.setCustom({ size: this.atlasItemSize }); }},
+            { label: 'Spread', min: 60, max: 160, value: Math.round(this.atlasSpread * 100), handler: (v) => { this.atlasSpread = v / 100; this.webgl?.setCustom({ spread: this.atlasSpread }); }}
+          );
+        } else if (this.viewMode === 'helice') {
+          sliders.push(
+            { label: 'Size', min: 60, max: 200, value: Math.round(this.helixItemSize * 100), handler: (v) => { this.helixItemSize = v / 100; this.webgl?.setCustom({ size: this.helixItemSize }); }},
+            { label: 'Radius', min: 30, max: 90, value: Math.round(this.helixRadius * 10), handler: (v) => { this.helixRadius = v / 10; this.webgl?.setCustom({ radius: this.helixRadius }); }}
           );
         } else if (this.viewMode === 'stream') {
           sliders.push(
@@ -2203,7 +2173,6 @@
             const images = home === 1 ? home1Images : home2Images;
             await this.loadImages(images);
             this.createGalleryItems();
-            this.computeSpherePositions();
             this.createGridView();
             
             // Reset camera
