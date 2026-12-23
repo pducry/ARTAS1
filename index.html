@@ -708,62 +708,6 @@
       touch-action: none;
     }
 
-    .webgl-hud {
-      position: fixed;
-      top: 72px;
-      left: 28px;
-      z-index: 90;
-      max-width: 280px;
-      pointer-events: none;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.25s ease, visibility 0.25s ease;
-    }
-
-    .webgl-hud.visible { opacity: 1; visibility: visible; }
-
-    .webgl-kicker {
-      font-size: 22px;
-      font-weight: 300;
-      letter-spacing: 0.01em;
-      color: rgba(255, 255, 255, 0.92);
-      margin-bottom: 8px;
-    }
-
-    .webgl-copy {
-      font-size: 12px;
-      line-height: 1.5;
-      color: rgba(255, 255, 255, 0.42);
-      font-weight: 400;
-    }
-
-    .webgl-legend {
-      list-style: none;
-      margin-top: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .webgl-legend li {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 11px;
-      color: rgba(255, 255, 255, 0.38);
-    }
-
-    .webgl-swatch {
-      width: 18px;
-      height: 2px;
-      border-radius: 2px;
-      background: rgba(255, 255, 255, 0.35);
-    }
-
-    .webgl-swatch.hue { background: linear-gradient(90deg, #f55, #fd5, #5d5, #5df, #55f, #d5f, #f55); height: 3px; }
-    .webgl-swatch.lit { background: linear-gradient(90deg, #222, #eee); }
-    .webgl-swatch.sat { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.18); box-shadow: 0 0 0 1px rgba(255,255,255,0.2); }
-
     .webgl-caption {
       position: fixed;
       z-index: 95;
@@ -801,8 +745,6 @@
       .grid-customization { display: none; }
       .view-mode-btn { padding: 6px 8px; letter-spacing: 0.06em; }
       .view-mode-btn svg { display: none; }
-      .webgl-hud { top: 64px; left: 16px; max-width: 220px; }
-      .webgl-kicker { font-size: 18px; }
     }
   </style>
 </head>
@@ -820,7 +762,6 @@
   <div id="gallery-container"><div id="gallery-canvas"></div></div>
   <canvas id="vortex-lines" style="position:fixed;inset:0;z-index:1;pointer-events:none;display:none;"></canvas>
   <canvas id="webgl-canvas"></canvas>
-  <div class="webgl-hud" id="webgl-hud"></div>
   <div class="webgl-caption" id="webgl-caption"></div>
   
   <div class="image-detail" id="image-detail">
@@ -1499,7 +1440,6 @@
             this.webgl = await mod.createWebGLGallery({
               canvas: document.getElementById('webgl-canvas'),
               captionEl: document.getElementById('webgl-caption'),
-              hudEl: document.getElementById('webgl-hud'),
               images: this.imageData,
               onOpen: (imgData) => this.openDetail(imgData),
               onZoom: (label) => { this.zoomIndicator.textContent = label; }

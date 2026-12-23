@@ -170,10 +170,9 @@ function makeStarfield() {
 }
 
 class WebGLGallery {
-  constructor({ canvas, captionEl, hudEl, onOpen, onZoom }) {
+  constructor({ canvas, captionEl, onOpen, onZoom }) {
     this.canvas = canvas;
     this.captionEl = captionEl;
-    this.hudEl = hudEl;
     this.onOpen = onOpen;
     this.onZoom = onZoom;
     this.mode = null;
@@ -412,33 +411,8 @@ class WebGLGallery {
       this.helix.vel = 0;
     }
     this.canvas.style.cursor = 'grab';
-    this.updateHud();
     if (mode) this.start();
     else this.stop();
-  }
-
-  updateHud() {
-    if (!this.hudEl) return;
-    if (!this.mode) {
-      this.hudEl.classList.remove('visible');
-      this.hudEl.innerHTML = '';
-      return;
-    }
-    this.hudEl.classList.add('visible');
-    if (this.mode === 'atlas') {
-      this.hudEl.innerHTML = `
-        <div class="webgl-kicker">Atlas Cromático</div>
-        <p class="webgl-copy">As ${this.artworks.length} obras organizadas pela própria cor. Arraste para orbitar e passe o mouse para revelar as vizinhas cromáticas.</p>
-        <ul class="webgl-legend">
-          <li><span class="webgl-swatch hue"></span>Matiz · ângulo 360°</li>
-          <li><span class="webgl-swatch lit"></span>Luminosidade · altura</li>
-          <li><span class="webgl-swatch sat"></span>Saturação · distância do centro</li>
-        </ul>`;
-    } else {
-      this.hudEl.innerHTML = `
-        <div class="webgl-kicker">Hélice</div>
-        <p class="webgl-copy">Um percurso em espiral vertical. O scroll conduz a câmera ao longo da fita de obras.</p>`;
-    }
   }
 
   start() {
@@ -462,7 +436,6 @@ class WebGLGallery {
     this.canvas.style.display = 'none';
     this.canvas.style.pointerEvents = 'none';
     this.clearHover();
-    if (this.hudEl) this.hudEl.classList.remove('visible');
   }
 
   resize() {
